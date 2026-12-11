@@ -1,0 +1,28 @@
+{
+  "name": "twilio-softphone",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "npm run dev --prefix client",
+    "build": "npm install --prefix client && npm run build --prefix client",
+    "worker:dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "pages:dev": "wrangler pages dev client/dist --kv=SOFTPHONE_CONFIG",
+    "pages:deploy": "wrangler pages deploy client/dist --project-name=twilio-softphone-agy",
+    "test": "node tests/test_worker_router.mjs && node tests/test_setup_api.mjs && node tests/test_call_status.mjs && node tests/test_security_sprint.mjs && node tests/test_voicemail_sprint.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.166.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SOFTPHONE_CONFIG": {
+        "description": "Cloudflare KV namespace automatically provisioned to store your Twilio credentials, missed-call SMS text, and voicemail greeting."
+      },
+      "APP_PASSCODE": {
+        "description": "Passcode required to unlock the web softphone dashboard (16+ characters recommended)."
+      }
+    }
+  }
+}
