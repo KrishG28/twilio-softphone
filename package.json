@@ -18,10 +18,16 @@
   "cloudflare": {
     "bindings": {
       "SOFTPHONE_CONFIG": {
-        "description": "Cloudflare KV namespace automatically provisioned to store your Twilio credentials, missed-call SMS text, and voicemail greeting."
+        "description": "Cloudflare KV namespace automatically provisioned to store your generated Twilio API key, encrypted API secret, missed-call SMS text, and voicemail greeting."
       },
       "APP_PASSCODE": {
         "description": "Passcode required to unlock the web softphone dashboard (16+ characters recommended)."
+      },
+      "TWILIO_ACCOUNT_SID": {
+        "description": "Your Twilio Account SID (starts with AC...), found on your main Twilio Console dashboard."
+      },
+      "TWILIO_AUTH_TOKEN": {
+        "description": "Your primary Twilio Auth Token, found directly below your Account SID on the Twilio Console dashboard."
       }
     }
   }

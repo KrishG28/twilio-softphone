@@ -12,8 +12,6 @@ import {
   Volume2,
   FileText,
   Save,
-  Eye,
-  EyeOff,
 } from 'lucide-react';
 
 function encodeWavFromAudioBuffer(audioBuffer) {
@@ -72,10 +70,7 @@ export function TwilioConfigGuide({ onRefreshDevice }) {
   const [isEditingTwilio, setIsEditingTwilio] = useState(false);
 
   // Twilio Account Connection Form State
-  const [accountSid, setAccountSid] = useState('');
-  const [authToken, setAuthToken] = useState('');
   const [selectedPhoneNumber, setSelectedPhoneNumber] = useState('');
-  const [showAuthToken, setShowAuthToken] = useState(false);
   const [savingTwilio, setSavingTwilio] = useState(false);
   const [twilioError, setTwilioError] = useState(null);
   const [twilioSuccess, setTwilioSuccess] = useState(null);
@@ -160,8 +155,6 @@ export function TwilioConfigGuide({ onRefreshDevice }) {
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
-          accountSid,
-          authToken,
           notificationPhoneNumber: notificationPhone,
           selectedPhoneNumber,
         }),
@@ -722,263 +715,229 @@ export function TwilioConfigGuide({ onRefreshDevice }) {
         <div style={{ marginBottom: '20px' }}>
           <h2 style={{ fontSize: '1.3rem', fontWeight: 800, letterSpacing: '-0.3px', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Sparkles size={20} color="var(--accent-cyan)" />
-            {isConfigured && !isEditingTwilio ? 'Twilio Account Connection' : '1-Click Twilio Setup'}
+            {isConfigured && !isEditingTwilio ? 'Twilio Account Connection' : 'Connect Twilio'}
           </h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', marginTop: '4px' }}>
             {isConfigured && !isEditingTwilio
               ? 'Your Twilio account is connected to this softphone.'
-              : 'Enter your Twilio Account SID and Auth Token. The app automatically creates the required API keys, TwiML app, and webhook links.'}
+              : 'Uses the TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN stored in your Cloudflare Worker Secrets to configure your API key, TwiML app, and phone number.'}
           </p>
         </div>
 
-        {isConfigured && !isEditingTwilio && (
-          <div>
-            <div
-              style={{
-                background: 'rgba(34, 197, 94, 0.08)',
-                border: '1px solid rgba(34, 197, 94, 0.25)',
-                borderRadius: 'var(--radius-md)',
-                padding: '18px',
-                marginBottom: '18px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
-                <CheckCircle2 size={20} color="#22c55e" />
-                <div style={{ fontWeight: 700, fontSize: '0.96rem', color: '#22c55e' }}>
-                  Twilio Connected
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                  gap: '12px',
-                  paddingTop: '12px',
-                  borderTop: '1px solid rgba(255, 255, 255, 0.07)',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
-                    Active Phone Number
-                  </div>
-                  <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#fff', marginTop: '2px' }}>
-                    {details.callerId || 'Auto-Configured'}
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
-                    Agent Identity
-                  </div>
-                  <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-cyan)', marginTop: '2px' }}>
-                    agent-1
-                  </div>
-                </div>
-              </div>
+        {!details.hasAccountSid || !details.hasAuthToken ? (
+          <div
+            style={{
+              background: 'rgba(245, 158, 11, 0.1)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              borderRadius: 'var(--radius-md)',
+              padding: '16px 18px',
+              color: '#fbbf24',
+              fontSize: '0.86rem',
+              lineHeight: 1.5,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, marginBottom: '6px' }}>
+              <AlertCircle size={18} />
+              <span>Cloudflare Secrets Required</span>
             </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setTwilioError(null);
-                  setTwilioSuccess(null);
-                  setIsEditingTwilio(true);
-                }}
-                style={{
-                  padding: '9px 18px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.86rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                Update Twilio Account Credentials
-              </button>
-            </div>
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+              Add <code>TWILIO_ACCOUNT_SID</code> and <code>TWILIO_AUTH_TOKEN</code> in{' '}
+              <strong>Cloudflare Dashboard &rarr; Workers &amp; Pages &rarr; Settings &rarr; Variables and Secrets</strong>{' '}
+              (or enter them during 1-Click Deploy), then click <strong>Refresh</strong> above.
+            </p>
           </div>
-        )}
+        ) : (
+          <>
+            {isConfigured && !isEditingTwilio && (
+              <div>
+                <div
+                  style={{
+                    background: 'rgba(34, 197, 94, 0.08)',
+                    border: '1px solid rgba(34, 197, 94, 0.25)',
+                    borderRadius: 'var(--radius-md)',
+                    padding: '18px',
+                    marginBottom: '18px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+                    <CheckCircle2 size={20} color="#22c55e" />
+                    <div style={{ fontWeight: 700, fontSize: '0.96rem', color: '#22c55e' }}>
+                      Twilio Connected
+                    </div>
+                  </div>
 
-        {(!isConfigured || isEditingTwilio) && (
-          <form onSubmit={handleSaveTwilio} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {twilioError && (
-              <div
-                style={{
-                  background: 'rgba(239, 68, 68, 0.1)',
-                  border: '1px solid rgba(239, 68, 68, 0.3)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: '12px 16px',
-                  color: '#f87171',
-                  fontSize: '0.86rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <AlertCircle size={18} />
-                <span>{twilioError}</span>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                      gap: '12px',
+                      paddingTop: '12px',
+                      borderTop: '1px solid rgba(255, 255, 255, 0.07)',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                        Active Phone Number
+                      </div>
+                      <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#fff', marginTop: '2px' }}>
+                        {details.callerId || 'Auto-Configured'}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                        Agent Identity
+                      </div>
+                      <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-cyan)', marginTop: '2px' }}>
+                        agent-1
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTwilioError(null);
+                      setTwilioSuccess(null);
+                      setIsEditingTwilio(true);
+                    }}
+                    style={{
+                      padding: '9px 18px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.86rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Switch Phone Number / Re-sync Twilio
+                  </button>
+                </div>
               </div>
             )}
 
-            {twilioSuccess && (
-              <div
-                style={{
-                  background: 'rgba(34, 197, 94, 0.1)',
-                  border: '1px solid rgba(34, 197, 94, 0.3)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: '12px 16px',
-                  color: '#4ade80',
-                  fontSize: '0.86rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <CheckCircle2 size={18} />
-                <span>{twilioSuccess}</span>
-              </div>
-            )}
-
-            <div>
-              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px' }}>
-                Twilio Account SID <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-                value={accountSid}
-                onChange={(e) => setAccountSid(e.target.value.trim())}
-                style={{
-                  width: '100%',
-                  padding: '10px 14px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-color)',
-                  color: '#fff',
-                  fontSize: '0.9rem',
-                  fontFamily: 'monospace',
-                }}
-              />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px' }}>
-                Twilio Auth Token <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              <div style={{ position: 'relative' }}>
-                <input
-                  type={showAuthToken ? 'text' : 'password'}
-                  required
-                  placeholder="Your primary Twilio Auth Token"
-                  value={authToken}
-                  onChange={(e) => setAuthToken(e.target.value.trim())}
-                  style={{
-                    width: '100%',
-                    padding: '10px 40px 10px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-secondary)',
-                    border: '1px solid var(--border-color)',
-                    color: '#fff',
-                    fontSize: '0.9rem',
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowAuthToken(!showAuthToken)}
-                  style={{
-                    position: 'absolute',
-                    right: '12px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {showAuthToken ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px' }}>
-                Twilio Business Phone Number <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(Optional)</span>
-              </label>
-              <input
-                type="text"
-                placeholder="Leave blank to auto-detect active Twilio number"
-                value={selectedPhoneNumber}
-                onChange={(e) => setSelectedPhoneNumber(e.target.value.trim())}
-                style={{
-                  width: '100%',
-                  padding: '10px 14px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-color)',
-                  color: '#fff',
-                  fontSize: '0.9rem',
-                }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '6px' }}>
-              {isConfigured && (
-                <button
-                  type="button"
-                  onClick={() => setIsEditingTwilio(false)}
-                  disabled={savingTwilio}
-                  style={{
-                    padding: '10px 18px',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-surface)',
-                    border: '1px solid var(--border-color)',
-                    color: 'var(--text-secondary)',
-                    fontWeight: 600,
-                    fontSize: '0.9rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Cancel
-                </button>
-              )}
-
-              <button
-                type="submit"
-                disabled={savingTwilio}
-                style={{
-                  padding: '11px 24px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'linear-gradient(135deg, #ef4444, #f43f5e)',
-                  border: 'none',
-                  color: '#fff',
-                  fontWeight: 700,
-                  fontSize: '0.92rem',
-                  cursor: savingTwilio ? 'not-allowed' : 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                {savingTwilio ? (
-                  <>
-                    <RefreshCw size={16} className="spin" />
-                    <span>Connecting to Twilio...</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles size={16} />
-                    <span>Save & Connect</span>
-                  </>
+            {(!isConfigured || isEditingTwilio) && (
+              <form onSubmit={handleSaveTwilio} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {twilioError && (
+                  <div
+                    style={{
+                      background: 'rgba(239, 68, 68, 0.1)',
+                      border: '1px solid rgba(239, 68, 68, 0.3)',
+                      borderRadius: 'var(--radius-md)',
+                      padding: '12px 16px',
+                      color: '#f87171',
+                      fontSize: '0.86rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <AlertCircle size={18} />
+                    <span>{twilioError}</span>
+                  </div>
                 )}
-              </button>
-            </div>
-          </form>
+
+                {twilioSuccess && (
+                  <div
+                    style={{
+                      background: 'rgba(34, 197, 94, 0.1)',
+                      border: '1px solid rgba(34, 197, 94, 0.3)',
+                      borderRadius: 'var(--radius-md)',
+                      padding: '12px 16px',
+                      color: '#4ade80',
+                      fontSize: '0.86rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <CheckCircle2 size={18} />
+                    <span>{twilioSuccess}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px' }}>
+                    Twilio Business Phone Number <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(Optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Leave blank to auto-detect active Twilio number"
+                    value={selectedPhoneNumber}
+                    onChange={(e) => setSelectedPhoneNumber(e.target.value.trim())}
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-secondary)',
+                      border: '1px solid var(--border-color)',
+                      color: '#fff',
+                      fontSize: '0.9rem',
+                    }}
+                  />
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                    If your Twilio account has multiple phone numbers, enter the specific number (+1XXXXXXXXXX) you want to use.
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '6px' }}>
+                  {isConfigured && (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingTwilio(false)}
+                      disabled={savingTwilio}
+                      style={{
+                        padding: '10px 18px',
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--bg-surface)',
+                        border: '1px solid var(--border-color)',
+                        color: 'var(--text-secondary)',
+                        fontWeight: 600,
+                        fontSize: '0.9rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={savingTwilio}
+                    style={{
+                      padding: '11px 24px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'linear-gradient(135deg, #ef4444, #f43f5e)',
+                      border: 'none',
+                      color: '#fff',
+                      fontWeight: 700,
+                      fontSize: '0.92rem',
+                      cursor: savingTwilio ? 'not-allowed' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    {savingTwilio ? (
+                      <>
+                        <RefreshCw size={16} className="spin" />
+                        <span>Connecting to Twilio...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles size={16} />
+                        <span>{isConfigured ? 'Save & Re-sync' : 'Connect Twilio'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
+          </>
         )}
       </div>
     </div>

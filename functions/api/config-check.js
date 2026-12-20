@@ -42,6 +42,7 @@ export async function onRequestGet(context) {
         hasTwimlAppSid,
         hasCallerId,
         hasAuthToken,
+        hasTwilioSecrets: Boolean(hasAccountSid && hasAuthToken),
         callerId: config.TWILIO_CALLER_ID || null,
         defaultIdentity: config.DEFAULT_CLIENT_IDENTITY || 'agent-1',
         notificationPhoneNumber: config.NOTIFICATION_PHONE_NUMBER || null,

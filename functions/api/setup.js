@@ -1,15 +1,15 @@
-// Cloudflare Pages Function: POST /api/setup
-// 1-Click Zero-Friction Twilio Auto-Provisioning & KV Storage Endpoint
+// Cloudflare Pages Function / Worker Route: POST /api/setup
+// Reads TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN strictly from server-side Cloudflare Secrets,
+// auto-provisions Twilio API Key + TwiML App + phone link, and stores encrypted API Secret in KV.
 
 import {
   isAuthorized,
   getRequiredPasscode,
-  timingSafeEqual,
   createSessionCookie,
   getCorsHeaders,
   handleOptionsCors,
 } from './_auth.js';
-import { getConfig, setMultiConfig } from './_config.js';
+import { getConfig, setMultiConfig, encryptSecret } from './_config.js';
 import { formatE164, isValidPhoneNumber } from './_twilio_sms.js';
 
 export async function onRequestPost(context) {
@@ -18,7 +18,10 @@ export async function onRequestPost(context) {
 
   let body = {};
   try {
-    body = await request.json();
+    const rawText = await request.text();
+    if (rawText && rawText.trim()) {
+      body = JSON.parse(rawText);
+    }
   } catch (_) {
     return new Response(
       JSON.stringify({ error: 'Invalid JSON request payload' }),
@@ -28,11 +31,6 @@ export async function onRequestPost(context) {
       }
     );
   }
-
-  const accountSid = (body.accountSid || body.TWILIO_ACCOUNT_SID || '').trim();
-  const authToken = (body.authToken || body.TWILIO_AUTH_TOKEN || '').trim();
-  const notificationPhone = (body.notificationPhoneNumber || body.NOTIFICATION_PHONE_NUMBER || '').trim();
-  const selectedPhoneNumber = (body.selectedPhoneNumber || body.callerId || body.TWILIO_CALLER_ID || '').trim();
 
   // 1. Security Check: Require authenticated session if passcode is configured
   const existingPasscode = await getRequiredPasscode(env);
@@ -52,10 +50,19 @@ export async function onRequestPost(context) {
     }
   }
 
-  // 2. Validate essential inputs
+  const notificationPhone = (body.notificationPhoneNumber || body.NOTIFICATION_PHONE_NUMBER || '').trim();
+  const selectedPhoneNumber = (body.selectedPhoneNumber || body.callerId || body.TWILIO_CALLER_ID || '').trim();
+
+  // 2. Read Account SID & Auth Token strictly from server-side Cloudflare Secrets / env
+  const accountSid = (await getConfig(env, 'TWILIO_ACCOUNT_SID')).trim();
+  const authToken = (await getConfig(env, 'TWILIO_AUTH_TOKEN')).trim();
+
   if (!accountSid || !/^AC[0-9a-fA-F]{32}$/.test(accountSid)) {
     return new Response(
-      JSON.stringify({ error: 'Invalid Twilio Account SID. Must start with AC followed by 32 characters.' }),
+      JSON.stringify({
+        error:
+          'TWILIO_ACCOUNT_SID is not configured in Cloudflare Worker Secrets. Add a valid Account SID (starts with AC...) in Cloudflare Variables and Secrets.',
+      }),
       {
         status: 400,
         headers: getCorsHeaders(request, env, { 'Content-Type': 'application/json' }),
@@ -65,7 +72,10 @@ export async function onRequestPost(context) {
 
   if (!authToken || authToken.length < 16) {
     return new Response(
-      JSON.stringify({ error: 'Invalid Twilio Auth Token. Found on your main Twilio Console dashboard.' }),
+      JSON.stringify({
+        error:
+          'TWILIO_AUTH_TOKEN is not configured in Cloudflare Worker Secrets. Add your Twilio Auth Token in Cloudflare Variables and Secrets.',
+      }),
       {
         status: 400,
         headers: getCorsHeaders(request, env, { 'Content-Type': 'application/json' }),
@@ -84,7 +94,7 @@ export async function onRequestPost(context) {
       const errJson = await accountVerifyRes.json().catch(() => ({}));
       return new Response(
         JSON.stringify({
-          error: `Twilio Authentication Failed: ${errJson.message || 'Invalid Account SID or Auth Token'}. Please verify your credentials from Twilio Console.`,
+          error: `Twilio Authentication Failed: ${errJson.message || 'Invalid Account SID or Auth Token'}. Check your Cloudflare Worker Secrets.`,
         }),
         {
           status: 400,
@@ -131,7 +141,6 @@ export async function onRequestPost(context) {
     generatedApiSecret = keyData.secret;
 
     // 5. Automatically create TwiML Application
-    // Determine public webhook URL from current request origin
     let publicOrigin = '';
     try {
       const reqUrl = new URL(request.url);
@@ -193,7 +202,6 @@ export async function onRequestPost(context) {
 
       configuredCallerId = targetNumberObj.phone_number;
 
-      // Link phone number voice configuration to newly created TwiML App
       const updateParams = new URLSearchParams();
       updateParams.set('VoiceApplicationSid', generatedTwimlAppSid);
 
@@ -223,12 +231,13 @@ export async function onRequestPost(context) {
     );
   }
 
-  // 7. Store configuration directly into Cloudflare KV
+  // 7. Encrypt TWILIO_API_SECRET and store non-master config in Cloudflare KV
+  // TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and APP_PASSCODE stay strictly in Cloudflare Secrets.
+  const encryptedApiSecret = await encryptSecret(generatedApiSecret, authToken);
+
   const kvEntries = {
-    TWILIO_ACCOUNT_SID: accountSid,
-    TWILIO_AUTH_TOKEN: authToken,
     TWILIO_API_KEY: generatedApiKey,
-    TWILIO_API_SECRET: generatedApiSecret,
+    TWILIO_API_SECRET: encryptedApiSecret,
     TWILIO_TWIML_APP_SID: generatedTwimlAppSid,
     TWILIO_CALLER_ID: configuredCallerId,
     DEFAULT_CLIENT_IDENTITY: 'agent-1',

@@ -3,7 +3,7 @@
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/KrishG28/twilio-softphone-agy)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Last Changed:** 2026-12-11 15:20 PST
+**Last Changed:** 2026-12-20 15:35 PST
 
 A browser-based phone application built on Twilio Voice and Cloudflare Workers (with Static Assets). It connects to a Twilio phone number so you can make and receive calls from a web browser, manage voicemails, and send automated SMS replies when calls are missed.
 
@@ -16,8 +16,8 @@ A browser-based phone application built on Twilio Voice and Cloudflare Workers (
 - **Voicemail Recording & Playback:** Unanswered callers are prompted to leave a voice message after a spoken or recorded greeting. Voicemails can be played, downloaded, or deleted from the in-app **Voicemails** tab.
 - **Owner SMS Notifications:** Sends an SMS alert to your mobile number whenever a call is missed or a new voicemail is recorded.
 - **Call Log & Contacts:** View inbound, outbound, and missed call history synced from Twilio, and store frequently dialed contacts in the browser.
-- **Automatic Twilio Setup:** Enter your Twilio Account SID and Auth Token, and the app takes care of the required configuration on Twilio. *(Technical details: the app automatically generates the API Key and Secret, creates the TwiML application, links the voice webhook to your Twilio phone number, and saves the configuration to Cloudflare KV.)*
-- **Passcode Protection:** Access to the softphone interface is protected by an `APP_PASSCODE` stored in Cloudflare Worker secrets.
+- **Automatic Twilio Setup:** Store your Twilio Account SID and Auth Token as encrypted Cloudflare Worker Secrets, then click **Connect Twilio** in the app. *(Technical details: the backend reads your secrets server-side, generates an API Key and encrypted API Secret, creates the TwiML application, links the voice webhook to your Twilio phone number, and saves the configuration to Cloudflare KV.)*
+- **Passcode Protection:** Access to the softphone interface is protected by an `APP_PASSCODE` stored in Cloudflare Worker Secrets.
 
 ---
 
@@ -27,16 +27,13 @@ A browser-based phone application built on Twilio Voice and Cloudflare Workers (
 
 1. Click the **Deploy to Cloudflare** button at the top of this page.
 2. Sign in to your free Cloudflare account and authorize GitHub access so Cloudflare can clone this repository into your account.
-3. When prompted during setup:
-   - Enter your chosen **`APP_PASSCODE`** (16+ characters recommended; this locks your softphone login screen).
+3. When prompted during setup, enter your 3 encrypted Worker Secrets:
+   - **`APP_PASSCODE`**: Passcode to unlock the softphone web interface (16+ characters recommended).
+   - **`TWILIO_ACCOUNT_SID`**: Your Twilio Account SID (`AC...`, found on the main Twilio Console dashboard).
+   - **`TWILIO_AUTH_TOKEN`**: Your primary Twilio Auth Token (found below your Account SID on the Twilio Console dashboard).
    - Cloudflare automatically creates and binds the `SOFTPHONE_CONFIG` KV namespace and builds the app.
-4. Once deployment finishes, open your new `*.workers.dev` URL.
-5. Sign in with your `APP_PASSCODE`, open the **Settings** tab, and enter:
-   - **Twilio Account SID** (`AC...`, found on the main Twilio Console dashboard)
-   - **Twilio Auth Token** (found below your Account SID on the Twilio Console dashboard)
-   - **Your Cell Phone Number** *(optional, for receiving missed-call and voicemail SMS notifications)*
-   - **Twilio Business Phone Number** *(optional, leave blank to auto-detect the active number in your Twilio account, or specify one if you own multiple numbers)*
-6. Click **Save & Connect**. The app verifies your credentials, configures Twilio, saves the generated keys into your `SOFTPHONE_CONFIG` KV namespace, and activates the dialer.
+4. Once deployment finishes, open your new `*.workers.dev` URL and sign in with your `APP_PASSCODE`.
+5. On the **Settings** tab, click **Connect Twilio** (optionally specify a Twilio number if your account owns multiple numbers). You can also customize your missed-call SMS reply, cell alert number, and voicemail greeting (text or recorded/uploaded audio) right in **Settings**.
 
 ### Option 2: Deploy via Wrangler CLI
 
@@ -48,8 +45,10 @@ npm run build
 # 2. Deploy the Worker and static assets (Wrangler provisions the KV namespace automatically)
 npm run deploy
 
-# 3. Set your login passcode secret
+# 3. Set your encrypted Worker Secrets
 npx wrangler secret put APP_PASSCODE
+npx wrangler secret put TWILIO_ACCOUNT_SID
+npx wrangler secret put TWILIO_AUTH_TOKEN
 ```
 
 Optional environment variables (`SESSION_SECRET`, `MISSED_CALL_SMS_BODY`, `MISSED_CALL_VOICE_GREETING`) can be configured under **Workers &amp; Pages &gt; Settings &gt; Variables and Secrets** in the Cloudflare Dashboard, or customized directly in the app's **Settings** tab.

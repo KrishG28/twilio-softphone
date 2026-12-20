@@ -66,28 +66,38 @@ async function runSetupApiTests() {
     assert.strictEqual(errUnauth.requiresLogin, true);
     console.log('✓ Rejects unauthenticated POST /api/setup with HTTP 401 when APP_PASSCODE is set');
 
-    // 1.3 Missing Account SID (with valid session cookie) -> 400
-    const req2 = createJsonPost({ accountSid: '', authToken: 'mocktoken12345678' }, authHeaders);
+    // 1.3 Missing TWILIO_ACCOUNT_SID in env (even if body supplies one) -> 400
+    const req2 = createJsonPost(
+      { accountSid: 'AC11111111111111111111111111111111', authToken: 'mocktoken1234567890' },
+      authHeaders
+    );
     const res2 = await setupPost({ request: req2.request, env: mockEnv });
     assert.strictEqual(res2.status, 400);
 
-    // 1.4 Invalid Account SID pattern (with valid session cookie) -> 400
-    const req3 = createJsonPost({ accountSid: 'INVALID_SID', authToken: 'mocktoken12345678' }, authHeaders);
-    const res3 = await setupPost({ request: req3.request, env: mockEnv });
+    // 1.4 Invalid TWILIO_ACCOUNT_SID pattern in env -> 400
+    const badSidEnv = { ...mockEnv, TWILIO_ACCOUNT_SID: 'INVALID_SID', TWILIO_AUTH_TOKEN: 'mocktoken1234567890' };
+    const req3 = createJsonPost({}, authHeaders);
+    const res3 = await setupPost({ request: req3.request, env: badSidEnv });
     assert.strictEqual(res3.status, 400);
 
-    // 1.5 Missing / too-short Auth Token (with valid session cookie) -> 400
-    const req4 = createJsonPost({ accountSid: 'AC11111111111111111111111111111111', authToken: 'short' }, authHeaders);
-    const res4 = await setupPost({ request: req4.request, env: mockEnv });
+    // 1.5 Missing / too-short TWILIO_AUTH_TOKEN in env -> 400
+    const shortTokenEnv = { ...mockEnv, TWILIO_ACCOUNT_SID: 'AC11111111111111111111111111111111', TWILIO_AUTH_TOKEN: 'short' };
+    const req4 = createJsonPost({}, authHeaders);
+    const res4 = await setupPost({ request: req4.request, env: shortTokenEnv });
     assert.strictEqual(res4.status, 400);
 
-    console.log('✓ Rejects malformed JSON, invalid Account SID, and short/missing Auth Token with HTTP 400');
+    console.log('✓ Rejects malformed JSON, missing/invalid server-side Account SID, and short/missing Auth Token with HTTP 400');
   }
 
   // 1b. Upstream Twilio Error Edge Cases & _config.js Fallbacks
   console.log('\n--- 1b. Testing Upstream Twilio API Failures & _config.js KV Fallbacks ---');
   {
     const origFetch = globalThis.fetch;
+    const secretsEnv = {
+      ...mockEnv,
+      TWILIO_ACCOUNT_SID: 'AC11111111111111111111111111111111',
+      TWILIO_AUTH_TOKEN: 'wrongtoken1234567890',
+    };
 
     // Twilio 401 authentication failure -> 400
     globalThis.fetch = async () => ({
@@ -95,11 +105,7 @@ async function runSetupApiTests() {
       status: 401,
       json: async () => ({ message: 'Authenticate' }),
     });
-    const badCredsReq = createJsonPost(
-      { accountSid: 'AC11111111111111111111111111111111', authToken: 'wrongtoken1234567890' },
-      authHeaders
-    );
-    const badCredsRes = await setupPost({ request: badCredsReq.request, env: mockEnv });
+    const badCredsRes = await setupPost({ request: createJsonPost({}, authHeaders).request, env: secretsEnv });
     assert.strictEqual(badCredsRes.status, 400);
     const badCredsData = await badCredsRes.json();
     assert.ok(badCredsData.error.includes('Twilio Authentication Failed'));
@@ -109,11 +115,8 @@ async function runSetupApiTests() {
       throw new Error('ECONNREFUSED');
     };
     const netFailRes = await setupPost({
-      request: createJsonPost(
-        { accountSid: 'AC11111111111111111111111111111111', authToken: 'validtoken1234567890' },
-        authHeaders
-      ).request,
-      env: mockEnv,
+      request: createJsonPost({}, authHeaders).request,
+      env: secretsEnv,
     });
     assert.strictEqual(netFailRes.status, 502);
 
@@ -125,11 +128,8 @@ async function runSetupApiTests() {
       return { ok: false, status: 500, statusText: 'Internal Server Error', json: async () => ({ message: 'Key limit exceeded' }) };
     };
     const keyFailRes = await setupPost({
-      request: createJsonPost(
-        { accountSid: 'AC11111111111111111111111111111111', authToken: 'validtoken1234567890' },
-        authHeaders
-      ).request,
-      env: mockEnv,
+      request: createJsonPost({}, authHeaders).request,
+      env: secretsEnv,
     });
     assert.strictEqual(keyFailRes.status, 500);
 
@@ -226,11 +226,14 @@ async function runSetupApiTests() {
       return { ok: false, status: 404, json: async () => ({ error: 'Not found' }) };
     };
 
-    const sessionToken = await createSessionCookie(mockEnv);
+    const configuredEnv = {
+      ...mockEnv,
+      TWILIO_ACCOUNT_SID: 'AC11111111111111111111111111111111',
+      TWILIO_AUTH_TOKEN: 'authtoken12345678901234567890',
+    };
+    const sessionToken = await createSessionCookie(configuredEnv);
     const setupReq = createJsonPost(
       {
-        accountSid: 'AC11111111111111111111111111111111',
-        authToken: 'authtoken12345678901234567890',
         notificationPhoneNumber: '+14155559999',
         passcode: 'attempted-kv-passcode-override',
         APP_PASSCODE: 'attempted-kv-passcode-override-2',
@@ -240,7 +243,7 @@ async function runSetupApiTests() {
       }
     );
 
-    const res = await setupPost({ request: setupReq.request, env: mockEnv });
+    const res = await setupPost({ request: setupReq.request, env: configuredEnv });
     assert.strictEqual(res.status, 200);
 
     const data = await res.json();
@@ -254,43 +257,48 @@ async function runSetupApiTests() {
     const setCookie = res.headers.get('Set-Cookie');
     assert.ok(setCookie && setCookie.includes('softphone_session='), 'Should issue softphone_session HttpOnly cookie');
 
-    // Verify stored values in KV and ensure APP_PASSCODE is NEVER written to KV
-    assert.strictEqual(await mockKV.get('TWILIO_ACCOUNT_SID'), 'AC11111111111111111111111111111111');
-    assert.strictEqual(await mockKV.get('TWILIO_AUTH_TOKEN'), 'authtoken12345678901234567890');
+    // Verify stored values in KV: API Secret is AES-GCM encrypted; SID/AuthToken/Passcode are NEVER in KV
+    assert.strictEqual(mockKV._store.has('TWILIO_ACCOUNT_SID'), false, 'TWILIO_ACCOUNT_SID must never be written to KV');
+    assert.strictEqual(mockKV._store.has('TWILIO_AUTH_TOKEN'), false, 'TWILIO_AUTH_TOKEN must never be written to KV');
+    assert.strictEqual(mockKV._store.has('APP_PASSCODE'), false, 'KV store must not contain APP_PASSCODE key');
+
     assert.strictEqual(await mockKV.get('TWILIO_API_KEY'), 'SKautoapikey12345678901234567890');
-    assert.strictEqual(await mockKV.get('TWILIO_API_SECRET'), 'autosecret12345678901234567890');
+    const rawEncryptedSecret = await mockKV.get('TWILIO_API_SECRET');
+    assert.ok(rawEncryptedSecret && rawEncryptedSecret.startsWith('enc:v1:'), 'TWILIO_API_SECRET must be AES-GCM encrypted in KV');
+    assert.notStrictEqual(rawEncryptedSecret, 'autosecret12345678901234567890');
+    assert.strictEqual(await getConfig(configuredEnv, 'TWILIO_API_SECRET'), 'autosecret12345678901234567890');
+
     assert.strictEqual(await mockKV.get('TWILIO_TWIML_APP_SID'), 'APautotwimlapp12345678901234567890');
     assert.strictEqual(await mockKV.get('TWILIO_CALLER_ID'), '+15559876543');
     assert.strictEqual(await mockKV.get('NOTIFICATION_PHONE_NUMBER'), '+14155559999');
-    assert.strictEqual(await mockKV.get('APP_PASSCODE'), null, 'APP_PASSCODE must never be written to KV by /api/setup');
-    assert.strictEqual(mockKV._store.has('APP_PASSCODE'), false, 'KV store must not contain APP_PASSCODE key');
 
-    console.log('✓ Auto-provisions Twilio API keys, TwiML App, auto-detects caller ID, and saves to KV');
+    console.log('✓ Auto-provisions Twilio API keys from server secrets, encrypts API secret in KV, and never stores master secrets in KV');
 
-    // 3. Verify that GET /api/config-check reads from KV and reports configured: true
+    // 3. Verify that GET /api/config-check reads from KV + secrets and reports configured: true
     console.log('\n--- 3. Testing /api/config-check with KV Configuration ---');
-    const checkRes = await configCheckGet({ request: new Request('https://softphone.test/api/config-check'), env: mockEnv });
+    const checkRes = await configCheckGet({ request: new Request('https://softphone.test/api/config-check'), env: configuredEnv });
     assert.strictEqual(checkRes.status, 200);
     const checkData = await checkRes.json();
     assert.strictEqual(checkData.configured, true);
     assert.strictEqual(checkData.requiresPasscode, true);
+    assert.strictEqual(checkData.details.hasTwilioSecrets, true);
     assert.strictEqual(checkData.details.callerId, '+15559876543');
     assert.strictEqual(checkData.details.notificationPhoneNumber, '+14155559999');
-    console.log('✓ /api/config-check successfully reports configured: true directly from KV storage');
+    console.log('✓ /api/config-check successfully reports configured: true directly from KV + Secrets');
 
-    // 4. Verify that GET /api/token reads from KV and returns a valid WebRTC token
+    // 4. Verify that GET /api/token reads decrypted secret from KV and returns a valid WebRTC token
     console.log('\n--- 4. Testing /api/token with KV Configuration & Session Cookie ---');
     const tokenReq = new Request('https://softphone.test/api/token', {
       headers: {
         Cookie: setCookie.split(';')[0],
       },
     });
-    const tokenRes = await tokenGet({ request: tokenReq, env: mockEnv });
+    const tokenRes = await tokenGet({ request: tokenReq, env: configuredEnv });
     assert.strictEqual(tokenRes.status, 200);
     const tokenData = await tokenRes.json();
     assert.ok(tokenData.token, 'Should return generated JWT Voice token');
     assert.strictEqual(tokenData.identity, 'agent-1');
-    console.log('✓ /api/token generates WebRTC voice access token authenticated via session cookie & KV keys');
+    console.log('✓ /api/token generates WebRTC voice access token authenticated via session cookie & encrypted KV keys');
 
     // 5. Verify POST /api/settings, GET /api/greeting-audio, and /api/call-status <Play> mode
     console.log('\n--- 5. Testing /api/settings, /api/greeting-audio & <Play> TwiML ---');
@@ -302,7 +310,7 @@ async function runSetupApiTests() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ missedCallSmsBody: 'Should fail' }),
       }),
-      env: mockEnv,
+      env: configuredEnv,
     });
     assert.strictEqual(unauthSettingsRes.status, 401, 'Unauthenticated POST /api/settings must return 401');
 
@@ -324,7 +332,7 @@ async function runSetupApiTests() {
           greetingAudioType: 'audio/wav',
         }),
       }),
-      env: mockEnv,
+      env: configuredEnv,
     });
     assert.strictEqual(authSettingsRes.status, 200);
     const settingsData = await authSettingsRes.json();
@@ -336,7 +344,7 @@ async function runSetupApiTests() {
     // Fetch greeting audio endpoint
     const audioRes = await greetingAudioGet({
       request: new Request('https://softphone.test/api/greeting-audio'),
-      env: mockEnv,
+      env: configuredEnv,
     });
     assert.strictEqual(audioRes.status, 200);
     assert.strictEqual(audioRes.headers.get('Content-Type'), 'audio/wav');
@@ -379,7 +387,7 @@ async function runSetupApiTests() {
         },
         body: formBody.toString(),
       }),
-      env: mockEnv,
+      env: configuredEnv,
     });
     assert.strictEqual(callStatusRes.status, 200);
     const twiml = await callStatusRes.text();
@@ -395,7 +403,7 @@ async function runSetupApiTests() {
         },
         body: JSON.stringify({ clearGreetingAudio: true }),
       }),
-      env: mockEnv,
+      env: configuredEnv,
     });
     assert.strictEqual(clearRes.status, 200);
     const clearData = await clearRes.json();

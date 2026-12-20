@@ -1,4 +1,4 @@
-// Cloudflare Pages KV & Environment Configuration Helper
+// Cloudflare Workers / Pages KV & Environment Configuration Helper
 
 const CONFIG_KEYS = [
   'TWILIO_ACCOUNT_SID',
@@ -18,26 +18,115 @@ const CONFIG_KEYS = [
   'SESSION_SECRET',
 ];
 
+const ENV_FIRST_KEYS = new Set([
+  'APP_PASSCODE',
+  'TWILIO_ACCOUNT_SID',
+  'TWILIO_AUTH_TOKEN',
+  'SESSION_SECRET',
+]);
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64) {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function deriveAesKey(masterSecret) {
+  const enc = new TextEncoder();
+  const hashBuf = await crypto.subtle.digest('SHA-256', enc.encode(String(masterSecret || '').trim()));
+  return crypto.subtle.importKey('raw', hashBuf, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+/**
+ * Encrypts a secret string with AES-GCM using a key derived from masterSecret.
+ */
+export async function encryptSecret(plaintext, masterSecret) {
+  if (!plaintext || !masterSecret) return plaintext;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveAesKey(masterSecret);
+  const enc = new TextEncoder();
+  const cipherBuf = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    enc.encode(String(plaintext))
+  );
+  return `enc:v1:${bytesToBase64(iv)}.${bytesToBase64(new Uint8Array(cipherBuf))}`;
+}
+
+/**
+ * Decrypts an AES-GCM `enc:v1:` string using masterSecret; returns plaintext or original string if unencrypted.
+ */
+export async function decryptSecret(storedVal, masterSecret) {
+  if (!storedVal || typeof storedVal !== 'string' || !storedVal.startsWith('enc:v1:')) {
+    return storedVal;
+  }
+  if (!masterSecret) {
+    throw new Error('Cannot decrypt secret: master secret (TWILIO_AUTH_TOKEN) is not configured.');
+  }
+  const payload = storedVal.slice('enc:v1:'.length);
+  const dotIdx = payload.indexOf('.');
+  if (dotIdx <= 0) {
+    throw new Error('Invalid encrypted secret format.');
+  }
+  const iv = base64ToBytes(payload.slice(0, dotIdx));
+  const cipherBytes = base64ToBytes(payload.slice(dotIdx + 1));
+  const key = await deriveAesKey(masterSecret);
+  const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipherBytes);
+  return new TextDecoder().decode(plainBuf);
+}
+
 /**
  * Retrieves a configuration value checking:
- * 1. Cloudflare KV namespace (env.SOFTPHONE_CONFIG)
- * 2. Cloudflare environment variables (env)
- * 3. process.env (Node.js fallback for tests)
+ * 1. Environment variables / Secrets first for ENV_FIRST_KEYS
+ * 2. Cloudflare KV namespace (env.SOFTPHONE_CONFIG)
+ * 3. Cloudflare environment variables (env) / process.env fallback
  */
 export async function getConfig(env, key) {
+  const rawEnvVal = env?.[key] || (typeof process !== 'undefined' ? process.env?.[key] : '');
+  const envVal = (rawEnvVal || '').trim();
+
+  if (ENV_FIRST_KEYS.has(key) && envVal) {
+    return envVal;
+  }
+
+  let resolvedVal = '';
   if (env?.SOFTPHONE_CONFIG && typeof env.SOFTPHONE_CONFIG.get === 'function') {
     try {
       const val = await env.SOFTPHONE_CONFIG.get(key);
       if (val !== null && val !== undefined && val !== '') {
-        return val.trim();
+        resolvedVal = val.trim();
       }
     } catch (err) {
       console.warn(`[KV Config Read Error for ${key}]:`, err.message || err);
     }
   }
 
-  const envVal = env?.[key] || (typeof process !== 'undefined' ? process.env?.[key] : '');
-  return (envVal || '').trim();
+  if (!resolvedVal) {
+    resolvedVal = envVal;
+  }
+
+  if (key === 'TWILIO_API_SECRET' && resolvedVal.startsWith('enc:v1:')) {
+    const masterSecret = await getConfig(env, 'TWILIO_AUTH_TOKEN');
+    try {
+      return await decryptSecret(resolvedVal, masterSecret);
+    } catch (err) {
+      console.error('[Secret Decryption Error]:', err.message || err);
+      return '';
+    }
+  }
+
+  return resolvedVal;
 }
 
 /**
