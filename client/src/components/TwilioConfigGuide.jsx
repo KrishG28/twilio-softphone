@@ -470,6 +470,29 @@ export function TwilioConfigGuide({ onRefreshDevice }) {
             <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
               Automatically texted back to callers when a call is missed, busy, or unanswered.
             </div>
+            <div
+              style={{
+                marginTop: '10px',
+                padding: '10px 12px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid var(--border-color)',
+                fontSize: '0.78rem',
+                color: 'var(--text-secondary)',
+                lineHeight: 1.5,
+              }}
+            >
+              If you also want website chat and ongoing customer messaging alongside your phone line, take a look at{' '}
+              <a
+                href="https://www.livechat.com/try-livechat?a=AOsSuvtig&utm_campaign=pp_twilio-agy&utm_source=PP&d=21&region=us-south1"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: 'var(--accent-cyan)', textDecoration: 'underline', fontWeight: 600 }}
+              >
+                this live chat software
+              </a>{' '}
+              (affiliate link) — use this link to get a discount and see if it works for your business.
+            </div>
           </div>
 
           {/* Voicemail Greeting Mode Selector */}
@@ -781,15 +804,6 @@ export function TwilioConfigGuide({ onRefreshDevice }) {
                       </div>
                       <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#fff', marginTop: '2px' }}>
                         {details.callerId || 'Auto-Configured'}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
-                        Agent Identity
-                      </div>
-                      <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-cyan)', marginTop: '2px' }}>
-                        agent-1
                       </div>
                     </div>
                   </div>

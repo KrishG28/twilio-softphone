@@ -2,7 +2,6 @@ import React from 'react';
 import {
   PhoneCall,
   Volume2,
-  User,
   LogOut,
 } from 'lucide-react';
 
@@ -219,26 +218,6 @@ export function Navbar({
             <span>Logout</span>
           </button>
         )}
-
-        {/* Client Identity Display (Locked to agent-1 for incoming calls) */}
-        <div
-          title="Agent Identity: Inbound calls route to agent-1."
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '6px 14px',
-            borderRadius: 'var(--radius-full)',
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-color)',
-            fontSize: '0.82rem',
-            color: 'var(--text-primary)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <User size={14} color="var(--accent-cyan)" />
-          <span style={{ fontWeight: 600 }}>{identity || 'agent-1'}</span>
-        </div>
 
         {/* Audio Devices Modal Trigger */}
         <button
