@@ -1,9 +1,9 @@
 # Twilio Voice Web Softphone
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/KrishG28/twilio-softphone-agy)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/KrishG28/twilio-softphone)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Last Changed:** 2026-12-20 15:35 PST
+**Last Changed:** 2026-12-20 20:57 PST
 
 A browser-based phone application built on Twilio Voice and Cloudflare Workers (with Static Assets). It connects to a Twilio phone number so you can make and receive calls from a web browser, manage voicemails, and send automated SMS replies when calls are missed.
 
