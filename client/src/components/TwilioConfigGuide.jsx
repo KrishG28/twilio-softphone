@@ -491,7 +491,7 @@ export function TwilioConfigGuide({ onRefreshDevice }) {
               >
                 this live chat software
               </a>{' '}
-              (affiliate link) — use this link to get a discount and see if it works for your business.
+              (affiliate link) — use this link to get a signup discount and see if it works for your business.
             </div>
           </div>
 
