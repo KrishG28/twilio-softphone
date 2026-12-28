@@ -167,7 +167,7 @@ export async function onRequestPost(context) {
         notificationPhoneNumber: config.NOTIFICATION_PHONE_NUMBER || null,
         missedCallSmsBody:
           config.MISSED_CALL_SMS_BODY ||
-          'Hi, sorry we missed your call! How can we help you today?',
+          "Hi, sorry we missed your call! We'll get back to you shortly.",
         missedCallVoiceGreeting:
           config.MISSED_CALL_VOICE_GREETING ||
           'Hi, we missed your call. We have sent you a text message. Please leave a message after the beep, and we will get back to you shortly.',

@@ -103,7 +103,7 @@ export async function onRequestPost(context) {
 
     // 2.1 Lead Capture SMS to Caller
     if (isValidPhoneNumber(From)) {
-      const smsBody = (await getConfig(env, 'MISSED_CALL_SMS_BODY')) || 'Hi, sorry we missed your call! How can we help you today?';
+      const smsBody = (await getConfig(env, 'MISSED_CALL_SMS_BODY')) || "Hi, sorry we missed your call! We'll get back to you shortly.";
       const callerId = (await getConfig(env, 'TWILIO_CALLER_ID')) || To;
       backgroundPromises.push(
         dispatchTwilioSms(env, { to: From, body: smsBody, from: callerId })

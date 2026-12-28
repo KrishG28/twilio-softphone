@@ -109,7 +109,7 @@ export function TwilioConfigGuide({ onRefreshDevice }) {
         setNotificationPhone(data.details.notificationPhoneNumber || '');
         setMissedCallSmsBody(
           data.details.missedCallSmsBody ||
-            'Hi, sorry we missed your call! How can we help you today?'
+            "Hi, sorry we missed your call! We'll get back to you shortly."
         );
         setMissedCallVoiceGreeting(
           data.details.missedCallVoiceGreeting ||
@@ -452,7 +452,7 @@ export function TwilioConfigGuide({ onRefreshDevice }) {
             </label>
             <textarea
               rows={3}
-              placeholder="Hi, sorry we missed your call! How can we help you today?"
+              placeholder="Hi, sorry we missed your call! We'll get back to you shortly."
               value={missedCallSmsBody}
               onChange={(e) => setMissedCallSmsBody(e.target.value)}
               style={{

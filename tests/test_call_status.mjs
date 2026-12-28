@@ -226,7 +226,7 @@ async function runTests() {
     await statusPost(ctx);
     assert.strictEqual(interceptedFetchCalls.length, 1);
     const bodyParams = new URLSearchParams(interceptedFetchCalls[0].options.body);
-    assert.strictEqual(bodyParams.get('Body'), 'Hi, sorry we missed your call! How can we help you today?');
+    assert.strictEqual(bodyParams.get('Body'), "Hi, sorry we missed your call! We'll get back to you shortly.");
     console.log('✓ Default MISSED_CALL_SMS_BODY fallback used when env variable is omitted');
   }
 
