@@ -113,7 +113,7 @@ export function TwilioConfigGuide({ onRefreshDevice, refreshTrigger = 0 }) {
         );
         setMissedCallVoiceGreeting(
           data.details.missedCallVoiceGreeting ||
-            'Hi, we missed your call. We have sent you a text message. Please leave a message after the beep, and we will get back to you shortly.'
+            'Hi, we could not get to your call as we are on another line. Please leave a message after the beep, and we will get back to you shortly.'
         );
         setVoicemailGreetingMode(data.details.voicemailGreetingMode || 'text');
         const hasAudio = Boolean(data.details.hasGreetingAudio);
