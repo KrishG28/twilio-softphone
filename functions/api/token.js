@@ -1,6 +1,7 @@
 // Cloudflare Pages Function: GET /api/token
 import {
-  isAuthorized,
+  authorizeRequest,
+  buildAuthErrorResponse,
   getCorsHeaders,
   handleOptionsCors,
 } from './_auth.js';
@@ -24,21 +25,9 @@ export async function onRequestGet(context) {
   const url = new URL(request.url);
 
   // 1. Session & Passcode security check
-  const authorized = await isAuthorized(request, env);
-  if (!authorized) {
-    const headers = getCorsHeaders(request, env, {
-      'Content-Type': 'application/json',
-    });
-    return new Response(
-      JSON.stringify({
-        error: 'Unauthorized: Invalid or missing authentication session',
-        requiresPasscode: true,
-      }),
-      {
-        status: 401,
-        headers,
-      }
-    );
+  const auth = await authorizeRequest(request, env);
+  if (!auth.authorized) {
+    return buildAuthErrorResponse(auth, request, env);
   }
 
   const config = await getAllConfig(env);

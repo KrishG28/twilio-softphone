@@ -7,7 +7,7 @@ async function runWorkerRouterTests() {
 
   const mockAssetsCalls = [];
   const mockEnv = {
-    APP_PASSCODE: 'test-passcode-123456',
+    APP_PASSCODE: 'correct-horse-battery-staple-99!',
     ASSETS: {
       fetch: async (req) => {
         mockAssetsCalls.push(new URL(req.url).pathname);

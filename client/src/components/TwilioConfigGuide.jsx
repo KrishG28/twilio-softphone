@@ -64,7 +64,7 @@ function blobToBase64(blob) {
   });
 }
 
-export function TwilioConfigGuide({ onRefreshDevice }) {
+export function TwilioConfigGuide({ onRefreshDevice, refreshTrigger = 0 }) {
   const [configStatus, setConfigStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isEditingTwilio, setIsEditingTwilio] = useState(false);
@@ -141,7 +141,7 @@ export function TwilioConfigGuide({ onRefreshDevice }) {
         clearInterval(recordingTimerRef.current);
       }
     };
-  }, []);
+  }, [refreshTrigger]);
 
   const handleSaveTwilio = async (e) => {
     e.preventDefault();
@@ -747,7 +747,27 @@ export function TwilioConfigGuide({ onRefreshDevice }) {
           </p>
         </div>
 
-        {!details.hasAccountSid || !details.hasAuthToken ? (
+        {!loading && configStatus && !configStatus.details ? (
+          <div
+            style={{
+              background: 'rgba(99, 102, 241, 0.08)',
+              border: '1px solid rgba(99, 102, 241, 0.3)',
+              borderRadius: 'var(--radius-md)',
+              padding: '16px 18px',
+              color: 'var(--text-secondary)',
+              fontSize: '0.86rem',
+              lineHeight: 1.5,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, color: '#fff', marginBottom: '6px' }}>
+              <AlertCircle size={18} color="var(--accent-indigo)" />
+              <span>Authentication Required</span>
+            </div>
+            <p style={{ margin: 0 }}>
+              Sign in with a valid 16+ character <code>APP_PASSCODE</code> configured in Cloudflare Worker Secrets to view or update Twilio settings.
+            </p>
+          </div>
+        ) : !details.hasAccountSid || !details.hasAuthToken ? (
           <div
             style={{
               background: 'rgba(245, 158, 11, 0.1)',

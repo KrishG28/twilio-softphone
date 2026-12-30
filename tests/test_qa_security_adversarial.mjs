@@ -16,7 +16,7 @@ const mockEnv = {
   TWILIO_API_KEY: 'SKmockkey1234567890123456789012',
   TWILIO_API_SECRET: 'mocksecret1234567890123456789012',
   TWILIO_AUTH_TOKEN: 'authtoken1234567890123456789012',
-  APP_PASSCODE: 'super-resilient-unbreakable-passcode-2026!',
+  APP_PASSCODE: 'super-resilient-unbreakable-secret-2026!',
 };
 
 async function runAdversarialSecurityTests() {
@@ -44,7 +44,7 @@ async function runAdversarialSecurityTests() {
 
   {
     // 1.2 Cookie forged with a different secret
-    const attackerEnv = { ...mockEnv, APP_PASSCODE: 'attacker-chosen-passcode-123456' };
+    const attackerEnv = { ...mockEnv, APP_PASSCODE: 'attacker-chosen-passcode-99!' };
     const attackerCookie = await createSessionCookie(attackerEnv, 3600);
     const isValid = await verifySessionCookie(attackerCookie, mockEnv);
     assert.strictEqual(isValid, false, 'Cookie signed with attacker secret must fail verification');

@@ -2,7 +2,8 @@
 // Fetches and normalizes call history from Twilio Calls REST API (avoiding duplicate legs)
 
 import {
-  isAuthorized,
+  authorizeRequest,
+  buildAuthErrorResponse,
   getCorsHeaders,
   handleOptionsCors,
 } from './_auth.js';
@@ -95,21 +96,9 @@ export async function onRequestGet(context) {
   const request = context.request;
 
   // 1. Session & Passcode security check
-  const authorized = await isAuthorized(request, env);
-  if (!authorized) {
-    const headers = getCorsHeaders(request, env, {
-      'Content-Type': 'application/json',
-    });
-    return new Response(
-      JSON.stringify({
-        error: 'Unauthorized: Invalid or missing authentication session',
-        requiresPasscode: true,
-      }),
-      {
-        status: 401,
-        headers,
-      }
-    );
+  const auth = await authorizeRequest(request, env);
+  if (!auth.authorized) {
+    return buildAuthErrorResponse(auth, request, env);
   }
 
   // 2. Validate Twilio credentials

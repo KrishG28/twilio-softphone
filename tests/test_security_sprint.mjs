@@ -13,7 +13,12 @@ import { onRequestPost as logoutPost } from '../functions/api/logout.js';
 import { onRequestGet as configCheckGet } from '../functions/api/config-check.js';
 import { onRequestGet as tokenGet } from '../functions/api/token.js';
 import { onRequestPost as voicePost } from '../functions/api/voice.js';
+import { onRequestGet as callsGet } from '../functions/api/calls.js';
+import { onRequestGet as recordingsGet, onRequestDelete as recordingsDelete } from '../functions/api/recordings.js';
 import { onRequestGet as recordingAudioGet } from '../functions/api/recording-audio.js';
+import { onRequestPost as setupPost } from '../functions/api/setup.js';
+import { onRequestPost as settingsPost } from '../functions/api/settings.js';
+import worker from '../src/worker.js';
 
 const mockEnv = {
   TWILIO_ACCOUNT_SID: 'ACmockaccount12345678901234567890',
@@ -133,11 +138,11 @@ async function runSecurityTests() {
     });
     assert.strictEqual(await isAuthorized(cookieReq, mockEnv), true);
 
-    // 4.6 Unrestricted environment (no APP_PASSCODE) -> true
+    // 4.6 Missing APP_PASSCODE -> MUST fail closed (false)
     const noPassEnv = { ...mockEnv, APP_PASSCODE: '' };
-    assert.strictEqual(await isAuthorized(unauthReq, noPassEnv), true);
+    assert.strictEqual(await isAuthorized(unauthReq, noPassEnv), false);
 
-    console.log('✓ isAuthorized() strictly enforces cookie or Bearer auth and drops ?passcode=');
+    console.log('✓ isAuthorized() strictly enforces cookie or Bearer auth, drops ?passcode=, and fails closed without APP_PASSCODE');
   }
 
   // 5. Login and Logout Endpoints
@@ -177,19 +182,48 @@ async function runSecurityTests() {
     console.log('✓ POST /api/login issues signed HttpOnly cookie and POST /api/logout clears it');
   }
 
-  // 6. Config Check Passcode Policy Exposure
-  console.log('\n--- 6. Testing GET /api/config-check Passcode Policy ---');
+  // 6. Config Check Unauthenticated Redaction & Authenticated Exposure
+  console.log('\n--- 6. Testing GET /api/config-check Auth Redaction ---');
   {
-    const configReq = createRequest('https://softphone.test/api/config-check');
-    const configRes = await configCheckGet({ request: configReq, env: mockEnv });
-    const configData = await configRes.json();
+    const sensitiveEnv = {
+      ...mockEnv,
+      NOTIFICATION_PHONE_NUMBER: '+14155550199',
+      MISSED_CALL_SMS_BODY: 'Secret owner SMS template',
+      MISSED_CALL_VOICE_GREETING: 'Secret owner greeting',
+      TWILIO_CALLER_ID: '+15559876543',
+    };
 
-    assert.strictEqual(configData.requiresPasscode, true);
-    assert.ok(configData.passcodePolicy, 'Should include passcodePolicy object');
-    assert.strictEqual(configData.passcodePolicy.isStrong, true);
-    assert.strictEqual(configData.passcode, undefined, 'Passcode value itself must never be exposed');
+    // 6.1 Unauthenticated request: must return ONLY configured and requiresPasscode
+    const unauthConfigReq = createRequest('https://softphone.test/api/config-check');
+    const unauthConfigRes = await configCheckGet({ request: unauthConfigReq, env: sensitiveEnv });
+    assert.strictEqual(unauthConfigRes.status, 200);
+    const unauthData = await unauthConfigRes.json();
 
-    console.log('✓ GET /api/config-check safely exposes passcode policy without leaking credentials');
+    assert.deepStrictEqual(Object.keys(unauthData).sort(), ['configured', 'requiresPasscode']);
+    assert.strictEqual(unauthData.configured, true);
+    assert.strictEqual(unauthData.requiresPasscode, true);
+    assert.strictEqual(unauthData.details, undefined);
+    assert.strictEqual(unauthData.passcodePolicy, undefined);
+
+    // 6.2 Authenticated request (valid session cookie): returns full details and passcodePolicy
+    const sessionCookie = await createSessionCookie(sensitiveEnv, 3600);
+    const authConfigReq = createRequest('https://softphone.test/api/config-check', {
+      headers: { Cookie: `softphone_session=${sessionCookie}` },
+    });
+    const authConfigRes = await configCheckGet({ request: authConfigReq, env: sensitiveEnv });
+    assert.strictEqual(authConfigRes.status, 200);
+    const authData = await authConfigRes.json();
+
+    assert.strictEqual(authData.configured, true);
+    assert.strictEqual(authData.requiresPasscode, true);
+    assert.ok(authData.passcodePolicy, 'Authenticated response should include passcodePolicy');
+    assert.strictEqual(authData.passcodePolicy.isStrong, true);
+    assert.strictEqual(authData.details.notificationPhoneNumber, '+14155550199');
+    assert.strictEqual(authData.details.missedCallSmsBody, 'Secret owner SMS template');
+    assert.strictEqual(authData.details.callerId, '+15559876543');
+    assert.strictEqual(authData.passcode, undefined, 'Passcode value itself must never be exposed');
+
+    console.log('✓ GET /api/config-check returns only configured & requiresPasscode before login, and full details after login');
   }
 
   // 7. Twilio Webhook Signature Verification
@@ -309,6 +343,289 @@ async function runSecurityTests() {
     globalThis.fetch = origFetch;
 
     console.log('✓ Recording audio strictly validates SID pattern and enforces private, no-store caching');
+  }
+
+  // 10. Fix #2: Refuse Weak or Missing APP_PASSCODE Across Auth Routes
+  console.log('\n--- 10. Testing Strong Passcode Enforcement (16+ & evaluatePasscodeStrength) ---');
+  {
+    const weakPasscodes = ['short123', 'password-12345678', ''];
+    for (const weakPass of weakPasscodes) {
+      const weakEnv = { ...mockEnv, APP_PASSCODE: weakPass };
+      const authHeader = weakPass ? { Authorization: `Bearer ${weakPass}` } : {};
+
+      const loginRes = await loginPost({
+        request: createRequest('https://softphone.test/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode: weakPass }),
+        }),
+        env: weakEnv,
+      });
+      assert.strictEqual(loginRes.status, 403, `POST /api/login must refuse weak/missing passcode (${weakPass || 'empty'})`);
+      const loginJson = await loginRes.json();
+      assert.ok(loginJson.error.includes('APP_PASSCODE') && loginJson.error.includes('Cloudflare'));
+      assert.ok(!loginJson.error.includes('length ('), 'Must not leak passcode length');
+      assert.ok(!loginJson.error.includes("pattern 'password'"), 'Must not leak weak pattern');
+
+      const protectedChecks = [
+        await tokenGet({ request: createRequest('https://softphone.test/api/token', { headers: authHeader }), env: weakEnv }),
+        await callsGet({ request: createRequest('https://softphone.test/api/calls', { headers: authHeader }), env: weakEnv }),
+        await recordingsGet({ request: createRequest('https://softphone.test/api/recordings', { headers: authHeader }), env: weakEnv }),
+        await recordingAudioGet({
+          request: createRequest('https://softphone.test/api/recording-audio?sid=RE11111111111111111111111111111111', { headers: authHeader }),
+          env: weakEnv,
+        }),
+        await setupPost({
+          request: createRequest('https://softphone.test/api/setup', { method: 'POST', headers: authHeader, body: '{}' }),
+          env: weakEnv,
+        }),
+        await settingsPost({
+          request: createRequest('https://softphone.test/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeader },
+            body: JSON.stringify({ missedCallSmsBody: 'Blocked' }),
+          }),
+          env: weakEnv,
+        }),
+      ];
+
+      for (const res of protectedChecks) {
+        assert.strictEqual(res.status, 403, 'All protected endpoints must refuse weak/missing APP_PASSCODE with 403');
+      }
+    }
+    console.log('✓ All auth & protected endpoints refuse weak/missing passcodes with 403 and tell owner to update APP_PASSCODE in Cloudflare');
+  }
+
+  // 11. Fix #3: Per-IP Rate Limiting via AUTH_RATE_LIMITER Binding (429)
+  console.log('\n--- 11. Testing Per-IP Rate Limiting Across Login & Bearer Routes ---');
+  {
+    function createMockRateLimiter(limit = 5) {
+      const counts = new Map();
+      return {
+        limit: async ({ key }) => {
+          const next = (counts.get(key) || 0) + 1;
+          counts.set(key, next);
+          return { success: next <= limit };
+        },
+      };
+    }
+
+    const rlEnv = {
+      ...mockEnv,
+      AUTH_RATE_LIMITER: createMockRateLimiter(5),
+    };
+
+    // 11.1 5 failed login attempts from 203.0.113.10 -> 401; 6th (even with correct passcode!) -> 429
+    for (let i = 0; i < 5; i++) {
+      const res = await loginPost({
+        request: createRequest('https://softphone.test/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.10' },
+          body: JSON.stringify({ passcode: `wrong-attempt-${i}` }),
+        }),
+        env: rlEnv,
+      });
+      assert.strictEqual(res.status, 401);
+    }
+
+    const blockedLogin = await loginPost({
+      request: createRequest('https://softphone.test/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.10' },
+        body: JSON.stringify({ passcode: mockEnv.APP_PASSCODE }),
+      }),
+      env: rlEnv,
+    });
+    assert.strictEqual(blockedLogin.status, 429);
+    assert.strictEqual(blockedLogin.headers.get('Retry-After'), '60');
+
+    // 11.2 Different IP 203.0.113.11 is unaffected
+    const otherIpLogin = await loginPost({
+      request: createRequest('https://softphone.test/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.11' },
+        body: JSON.stringify({ passcode: mockEnv.APP_PASSCODE }),
+      }),
+      env: rlEnv,
+    });
+    assert.strictEqual(otherIpLogin.status, 200);
+
+    // 11.3 Same blocked IP 203.0.113.10 using Bearer headers on every passcode-accepting route -> 429
+    const bearerHeaders = {
+      'CF-Connecting-IP': '203.0.113.10',
+      Authorization: 'Bearer wrong-passcode',
+    };
+    const bearerRoutes = [
+      await configCheckGet({ request: createRequest('https://softphone.test/api/config-check', { headers: bearerHeaders }), env: rlEnv }),
+      await tokenGet({ request: createRequest('https://softphone.test/api/token', { headers: bearerHeaders }), env: rlEnv }),
+      await callsGet({ request: createRequest('https://softphone.test/api/calls', { headers: bearerHeaders }), env: rlEnv }),
+      await recordingsGet({ request: createRequest('https://softphone.test/api/recordings', { headers: bearerHeaders }), env: rlEnv }),
+      await recordingsDelete({
+        request: createRequest('https://softphone.test/api/recordings?sid=RE11111111111111111111111111111111', {
+          method: 'DELETE',
+          headers: bearerHeaders,
+        }),
+        env: rlEnv,
+      }),
+      await recordingAudioGet({
+        request: createRequest('https://softphone.test/api/recording-audio?sid=RE11111111111111111111111111111111', {
+          headers: bearerHeaders,
+        }),
+        env: rlEnv,
+      }),
+      await setupPost({
+        request: createRequest('https://softphone.test/api/setup', { method: 'POST', headers: bearerHeaders, body: '{}' }),
+        env: rlEnv,
+      }),
+      await settingsPost({
+        request: createRequest('https://softphone.test/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...bearerHeaders },
+          body: '{}',
+        }),
+        env: rlEnv,
+      }),
+    ];
+    for (const res of bearerRoutes) {
+      assert.strictEqual(res.status, 429, 'Blocked IP must receive 429 on all Bearer-protected routes');
+    }
+
+    // 11.4 Valid session cookie requests do NOT consume passcode rate limit
+    const validCookie = await createSessionCookie(rlEnv, 3600);
+    for (let i = 0; i < 8; i++) {
+      const res = await tokenGet({
+        request: createRequest('https://softphone.test/api/token', {
+          headers: { 'CF-Connecting-IP': '203.0.113.12', Cookie: `softphone_session=${validCookie}` },
+        }),
+        env: rlEnv,
+      });
+      assert.strictEqual(res.status, 200);
+    }
+
+    console.log('✓ AUTH_RATE_LIMITER enforces per-IP 429 across /api/login and all Bearer routes without throttling valid sessions');
+  }
+
+  // 12. Fix #4: setup.js & settings.js Refuse All Changes When No Passcode Is Set
+  console.log('\n--- 12. Testing setup.js & settings.js Fail-Closed Without Passcode ---');
+  {
+    const kvStore = new Map();
+    const mockKV = {
+      get: async (k) => kvStore.get(k) || null,
+      put: async (k, v) => kvStore.set(k, v),
+      _store: kvStore,
+    };
+    const noPassEnv = {
+      SOFTPHONE_CONFIG: mockKV,
+      TWILIO_ACCOUNT_SID: 'ACmockaccount12345678901234567890',
+      TWILIO_AUTH_TOKEN: 'authtoken1234567890123456789012',
+      APP_PASSCODE: '',
+    };
+
+    let fetchCalled = false;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      fetchCalled = true;
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    const setupRes = await setupPost({
+      request: createRequest('https://softphone.test/api/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notificationPhoneNumber: '+14155550199' }),
+      }),
+      env: noPassEnv,
+    });
+    assert.strictEqual(setupRes.status, 403);
+    assert.strictEqual(fetchCalled, false, 'setup.js must not call Twilio when APP_PASSCODE is missing');
+
+    const settingsRes = await settingsPost({
+      request: createRequest('https://softphone.test/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ missedCallSmsBody: 'Tampered' }),
+      }),
+      env: noPassEnv,
+    });
+    assert.strictEqual(settingsRes.status, 403);
+    assert.strictEqual(kvStore.size, 0, 'KV must remain completely untouched when APP_PASSCODE is missing');
+
+    globalThis.fetch = origFetch;
+    console.log('✓ setup.js and settings.js refuse all changes (403) and leave KV untouched when APP_PASSCODE is not set');
+  }
+
+  // 13. End-to-End Smoke Verification Through src/worker.js
+  console.log('\n--- 13. Testing Worker Smoke Flow (Load -> Login -> Config -> Token -> Call TwiML) ---');
+  {
+    const smokeEnv = {
+      ...mockEnv,
+      TWILIO_CALLER_ID: '+15551234567',
+      NOTIFICATION_PHONE_NUMBER: '+14155550199',
+      ASSETS: {
+        fetch: async () => new Response('<html>Softphone App</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
+      },
+    };
+
+    // App loads
+    const appRes = await worker.fetch(createRequest('https://softphone.test/'), smokeEnv, {});
+    assert.strictEqual(appRes.status, 200);
+
+    // Unauth config-check hides details
+    const cfgBefore = await (await worker.fetch(createRequest('https://softphone.test/api/config-check'), smokeEnv, {})).json();
+    assert.deepStrictEqual(Object.keys(cfgBefore).sort(), ['configured', 'requiresPasscode']);
+
+    // Login sets cookie
+    const loginRes = await worker.fetch(
+      createRequest('https://softphone.test/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: smokeEnv.APP_PASSCODE }),
+      }),
+      smokeEnv,
+      {}
+    );
+    assert.strictEqual(loginRes.status, 200);
+    const sessionPair = loginRes.headers.get('Set-Cookie').split(';')[0];
+
+    // Auth config-check returns full details
+    const cfgAfter = await (
+      await worker.fetch(createRequest('https://softphone.test/api/config-check', { headers: { Cookie: sessionPair } }), smokeEnv, {})
+    ).json();
+    assert.strictEqual(cfgAfter.details.notificationPhoneNumber, '+14155550199');
+
+    // Token issues JWT
+    const tokenRes = await worker.fetch(
+      createRequest('https://softphone.test/api/token', { headers: { Cookie: sessionPair } }),
+      smokeEnv,
+      {}
+    );
+    assert.strictEqual(tokenRes.status, 200);
+    const tokenJson = await tokenRes.json();
+    assert.ok(tokenJson.token && tokenJson.token.split('.').length === 3);
+
+    // Outbound call TwiML still routes normally
+    const voiceParams = { To: '+15005550006', From: 'agent-1', CallSid: 'CAsmoke123' };
+    const enc = new TextEncoder();
+    const hmacKey = await crypto.subtle.importKey('raw', enc.encode(smokeEnv.TWILIO_AUTH_TOKEN), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+    let sigData = 'https://softphone.test/api/voice';
+    for (const k of Object.keys(voiceParams).sort()) sigData += k + voiceParams[k];
+    const sigBuf = await crypto.subtle.sign('HMAC', hmacKey, enc.encode(sigData));
+    let sigBin = '';
+    for (const b of new Uint8Array(sigBuf)) sigBin += String.fromCharCode(b);
+    const voiceRes = await worker.fetch(
+      createRequest('https://softphone.test/api/voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Twilio-Signature': btoa(sigBin) },
+        body: new URLSearchParams(voiceParams).toString(),
+      }),
+      smokeEnv,
+      {}
+    );
+    assert.strictEqual(voiceRes.status, 200);
+    const twiml = await voiceRes.text();
+    assert.ok(twiml.includes('<Number>+15005550006</Number>'));
+
+    console.log('✓ Full Worker smoke flow passed: app loads, logs in, reveals config, issues Voice JWT, and routes calls');
   }
 
   console.log('\n🎉 ALL SECURITY HARDENING TESTS PASSED WITH 100% SUCCESS!');

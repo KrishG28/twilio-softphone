@@ -13,7 +13,7 @@ const mockEnv = {
   TWILIO_CALLER_ID: '+15551234567',
   NOTIFICATION_PHONE_NUMBER: '+14155559999',
   DEFAULT_CLIENT_IDENTITY: 'agent-1',
-  APP_PASSCODE: 'secure123',
+  APP_PASSCODE: 'correct-horse-battery-staple-99!',
   MISSED_CALL_VOICE_GREETING: 'Hello! You have reached our company. Please leave a detailed message.',
 };
 
@@ -217,7 +217,7 @@ async function runSprintTests() {
     assert.strictEqual(resUnauthorized.status, 401, 'Should require passcode when APP_PASSCODE is set');
 
     // Authorized with Bearer header
-    const authorizedCtx = createGet('https://softphone.test/api/recordings', { Authorization: 'Bearer secure123' });
+    const authorizedCtx = createGet('https://softphone.test/api/recordings', { Authorization: 'Bearer correct-horse-battery-staple-99!' });
     const resAuthorized = await recordingsGet(authorizedCtx);
     assert.strictEqual(resAuthorized.status, 200);
     const data = await resAuthorized.json();
@@ -238,12 +238,12 @@ async function runSprintTests() {
     assert.strictEqual(resUnauthorized.status, 401);
 
     // Missing SID
-    const missingSidCtx = createGet('https://softphone.test/api/recording-audio', { Authorization: 'Bearer secure123' });
+    const missingSidCtx = createGet('https://softphone.test/api/recording-audio', { Authorization: 'Bearer correct-horse-battery-staple-99!' });
     const resMissing = await recordingAudioGet(missingSidCtx);
     assert.strictEqual(resMissing.status, 400);
 
     // Authorized audio streaming
-    const authorizedCtx = createGet('https://softphone.test/api/recording-audio?sid=RE11111111111111111111111111111111', { Authorization: 'Bearer secure123' });
+    const authorizedCtx = createGet('https://softphone.test/api/recording-audio?sid=RE11111111111111111111111111111111', { Authorization: 'Bearer correct-horse-battery-staple-99!' });
     const res = await recordingAudioGet(authorizedCtx);
     assert.strictEqual(res.status, 200);
     assert.strictEqual(res.headers.get('Content-Type'), 'audio/mpeg');

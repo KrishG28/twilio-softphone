@@ -17,6 +17,7 @@ export default function App() {
   const [identity] = useState('agent-1');
   const [hasPasscode, setHasPasscode] = useState(false);
   const [passcodePolicyWarning, setPasscodePolicyWarning] = useState(null);
+  const [authVersion, setAuthVersion] = useState(0);
   const [isSimulatedMode, setIsSimulatedMode] = useState(false);
   const [activeTab, setActiveTab] = useState('dialer');
   const [showAudioSettings, setShowAudioSettings] = useState(false);
@@ -35,35 +36,30 @@ export default function App() {
     }
   });
 
-  // Check backend configuration and passcode policy status on mount
-  useEffect(() => {
-    let isMounted = true;
-    const checkConfig = async () => {
-      try {
-        const res = await fetch('/api/config-check', { credentials: 'include' });
-        if (res.ok) {
-          const data = await res.json();
-          if (isMounted) {
-            setHasPasscode(Boolean(data.requiresPasscode));
-            if (!data.configured) {
-              setActiveTab('setup');
-            }
-            if (data.passcodePolicy && !data.passcodePolicy.isStrong) {
-              setPasscodePolicyWarning(data.passcodePolicy.warning);
-            } else {
-              setPasscodePolicyWarning(null);
-            }
-          }
+  // Check backend configuration and passcode policy status on mount and after login/lock
+  const checkConfig = useCallback(async () => {
+    try {
+      const res = await fetch('/api/config-check', { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        setHasPasscode(Boolean(data.requiresPasscode));
+        if (!data.configured) {
+          setActiveTab('setup');
         }
-      } catch (err) {
-        console.warn('Failed to fetch config check:', err);
+        if (data.passcodePolicy && !data.passcodePolicy.isStrong) {
+          setPasscodePolicyWarning(data.passcodePolicy.warning);
+        } else {
+          setPasscodePolicyWarning(null);
+        }
       }
-    };
-    checkConfig();
-    return () => {
-      isMounted = false;
-    };
+    } catch (err) {
+      console.warn('Failed to fetch config check:', err);
+    }
   }, []);
+
+  useEffect(() => {
+    checkConfig();
+  }, [checkConfig]);
 
   // Record call history (outbound & inbound)
   const handleCallRecord = useCallback((callRecord) => {
@@ -205,6 +201,8 @@ export default function App() {
         credentials: 'include',
       });
     } catch (_) {}
+    setPasscodePolicyWarning(null);
+    setAuthVersion((v) => v + 1);
     lockDevice();
   }, [lockDevice]);
 
@@ -409,7 +407,7 @@ export default function App() {
             )}
 
             {activeTab === 'setup' && (
-              <TwilioConfigGuide onRefreshDevice={initDevice} />
+              <TwilioConfigGuide onRefreshDevice={initDevice} refreshTrigger={authVersion} />
             )}
           </>
         )}
@@ -418,7 +416,11 @@ export default function App() {
       {/* Passcode Lock Modal */}
       <PasscodeModal
         isOpen={deviceStatus === 'locked' && !isSimulatedMode}
-        onSuccess={() => initDevice()}
+        onSuccess={() => {
+          setAuthVersion((v) => v + 1);
+          checkConfig();
+          initDevice();
+        }}
       />
 
       {/* Floating Incoming Call Modal Alert */}

@@ -2,6 +2,8 @@
 import {
   getRequiredPasscode,
   evaluatePasscodeStrength,
+  authorizeRequest,
+  buildAuthErrorResponse,
   getCorsHeaders,
   handleOptionsCors,
 } from './_auth.js';
@@ -10,6 +12,11 @@ import { getAllConfig } from './_config.js';
 export async function onRequestGet(context) {
   const env = context.env;
   const request = context.request;
+
+  const auth = await authorizeRequest(request, env);
+  if (auth.status === 429) {
+    return buildAuthErrorResponse(auth, request, env);
+  }
 
   const config = await getAllConfig(env);
 
@@ -24,11 +31,24 @@ export async function onRequestGet(context) {
   const passcode = await getRequiredPasscode(env);
   const requiresPasscode = Boolean(passcode);
 
-  const passcodePolicy = requiresPasscode ? evaluatePasscodeStrength(passcode) : null;
-
   const headers = getCorsHeaders(request, env, {
     'Content-Type': 'application/json',
+    'Cache-Control': 'private, no-store',
   });
+
+  if (!auth.authorized) {
+    return new Response(
+      JSON.stringify({
+        configured,
+        requiresPasscode,
+      }),
+      {
+        headers,
+      }
+    );
+  }
+
+  const passcodePolicy = requiresPasscode ? evaluatePasscodeStrength(passcode) : null;
 
   return new Response(
     JSON.stringify({

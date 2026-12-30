@@ -1,9 +1,10 @@
 // Cloudflare Pages Function: POST /api/login
-// Verifies passcode, issues signed HttpOnly session cookie, and returns CORS headers
+// Verifies passcode, enforces rate limit & passcode strength, and issues signed HttpOnly session cookie
 
 import {
   timingSafeEqual,
-  getRequiredPasscode,
+  validateConfiguredPasscode,
+  checkPasscodeRateLimit,
   createSessionCookie,
   getCorsHeaders,
   handleOptionsCors,
@@ -20,53 +21,63 @@ export async function onRequestPost(context) {
     // Body is empty or malformed
   }
 
+  // 1. Per-IP Rate Limiting via Cloudflare Workers rate limiting binding
+  const rl = await checkPasscodeRateLimit(request, env);
+  if (!rl.allowed) {
+    const headers = getCorsHeaders(request, env, {
+      'Content-Type': 'application/json',
+      'Retry-After': '60',
+    });
+    return new Response(
+      JSON.stringify({
+        error: 'Too many failed passcode attempts. Please wait a minute and try again.',
+        rateLimited: true,
+      }),
+      {
+        status: 429,
+        headers,
+      }
+    );
+  }
+
+  // 2. Require a configured passcode that passes evaluatePasscodeStrength (16+)
+  const passcodeCheck = await validateConfiguredPasscode(env);
+  if (!passcodeCheck.ok) {
+    const headers = getCorsHeaders(request, env, {
+      'Content-Type': 'application/json',
+    });
+    return new Response(
+      JSON.stringify({
+        error: passcodeCheck.error,
+        weakPasscode: passcodeCheck.reason === 'weak',
+        setupRequired: passcodeCheck.reason === 'missing',
+      }),
+      {
+        status: 403,
+        headers,
+      }
+    );
+  }
+
+  // 3. Verify provided passcode in constant time
   const providedPasscode = (body.passcode || '').trim();
-  const requiredPasscode = await getRequiredPasscode(env);
-
-  // If passcode is not configured, require setup first
-  if (!requiredPasscode) {
-    if (
-      typeof process !== 'undefined' &&
-      (!process.env.NODE_ENV || process.env.NODE_ENV === 'test')
-    ) {
-      // Unit test fallback
-    } else {
-      const headers = getCorsHeaders(request, env, {
-        'Content-Type': 'application/json',
-      });
-      return new Response(
-        JSON.stringify({
-          error: 'Softphone setup required: Please configure Twilio credentials and passcode first.',
-          setupRequired: true,
-        }),
-        {
-          status: 400,
-          headers,
-        }
-      );
-    }
+  if (!providedPasscode || !timingSafeEqual(providedPasscode, passcodeCheck.passcode)) {
+    const headers = getCorsHeaders(request, env, {
+      'Content-Type': 'application/json',
+    });
+    return new Response(
+      JSON.stringify({
+        error: 'Unauthorized: Invalid passcode',
+        requiresPasscode: true,
+      }),
+      {
+        status: 401,
+        headers,
+      }
+    );
   }
 
-  // If passcode is configured, verify it in constant time
-  if (requiredPasscode) {
-    if (!providedPasscode || !timingSafeEqual(providedPasscode, requiredPasscode)) {
-      const headers = getCorsHeaders(request, env, {
-        'Content-Type': 'application/json',
-      });
-      return new Response(
-        JSON.stringify({
-          error: 'Unauthorized: Invalid passcode',
-          requiresPasscode: true,
-        }),
-        {
-          status: 401,
-          headers,
-        }
-      );
-    }
-  }
-
-  // Passcode matched or not required: create signed session cookie
+  // 4. Passcode matched: create signed session cookie
   const cookieVal = await createSessionCookie(env, 86400);
 
   const isSecure =
@@ -85,7 +96,7 @@ export async function onRequestPost(context) {
   return new Response(
     JSON.stringify({
       ok: true,
-      requiresPasscode: Boolean(requiredPasscode),
+      requiresPasscode: true,
     }),
     {
       status: 200,

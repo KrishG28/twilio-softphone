@@ -38,7 +38,7 @@ async function runSetupApiTests() {
   const mockKV = createMockKV();
   const mockEnv = {
     SOFTPHONE_CONFIG: mockKV,
-    APP_PASSCODE: 'test-secure-passcode-123!',
+    APP_PASSCODE: 'correct-horse-battery-staple-99!',
   };
   const validSessionToken = await createSessionCookie(mockEnv);
   const authHeaders = { Cookie: `softphone_session=${validSessionToken}` };
@@ -274,9 +274,21 @@ async function runSetupApiTests() {
 
     console.log('✓ Auto-provisions Twilio API keys from server secrets, encrypts API secret in KV, and never stores master secrets in KV');
 
-    // 3. Verify that GET /api/config-check reads from KV + secrets and reports configured: true
+    // 3. Verify that GET /api/config-check hides details unauthenticated and exposes them after login
     console.log('\n--- 3. Testing /api/config-check with KV Configuration ---');
-    const checkRes = await configCheckGet({ request: new Request('https://softphone.test/api/config-check'), env: configuredEnv });
+    const unauthCheckRes = await configCheckGet({ request: new Request('https://softphone.test/api/config-check'), env: configuredEnv });
+    assert.strictEqual(unauthCheckRes.status, 200);
+    const unauthCheckData = await unauthCheckRes.json();
+    assert.deepStrictEqual(Object.keys(unauthCheckData).sort(), ['configured', 'requiresPasscode']);
+    assert.strictEqual(unauthCheckData.configured, true);
+    assert.strictEqual(unauthCheckData.requiresPasscode, true);
+
+    const checkRes = await configCheckGet({
+      request: new Request('https://softphone.test/api/config-check', {
+        headers: { Cookie: setCookie.split(';')[0] },
+      }),
+      env: configuredEnv,
+    });
     assert.strictEqual(checkRes.status, 200);
     const checkData = await checkRes.json();
     assert.strictEqual(checkData.configured, true);
@@ -284,7 +296,7 @@ async function runSetupApiTests() {
     assert.strictEqual(checkData.details.hasTwilioSecrets, true);
     assert.strictEqual(checkData.details.callerId, '+15559876543');
     assert.strictEqual(checkData.details.notificationPhoneNumber, '+14155559999');
-    console.log('✓ /api/config-check successfully reports configured: true directly from KV + Secrets');
+    console.log('✓ /api/config-check hides details before login and reports configured: true with details after login');
 
     // 4. Verify that GET /api/token reads decrypted secret from KV and returns a valid WebRTC token
     console.log('\n--- 4. Testing /api/token with KV Configuration & Session Cookie ---');

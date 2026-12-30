@@ -97,6 +97,56 @@ export async function getRequiredPasscode(env) {
   return (env.APP_PASSCODE || (typeof process !== 'undefined' ? process.env?.APP_PASSCODE : '') || '').trim();
 }
 
+function getHeader(request, name) {
+  if (!request?.headers) return '';
+  if (typeof request.headers.get === 'function') {
+    return request.headers.get(name) || request.headers.get(name.toLowerCase()) || '';
+  }
+  return request.headers[name] || request.headers[name.toLowerCase()] || '';
+}
+
+export function getClientIp(request) {
+  const cfIp = getHeader(request, 'CF-Connecting-IP').trim();
+  if (cfIp) return cfIp;
+  const xff = getHeader(request, 'X-Forwarded-For').trim();
+  if (xff) {
+    const first = xff.split(',')[0].trim();
+    if (first) return first;
+  }
+  return 'unknown';
+}
+
+export async function checkPasscodeRateLimit(request, env) {
+  if (env?.AUTH_RATE_LIMITER && typeof env.AUTH_RATE_LIMITER.limit === 'function') {
+    const ip = getClientIp(request);
+    const result = await env.AUTH_RATE_LIMITER.limit({ key: `auth:${ip}` });
+    return { allowed: Boolean(result?.success) };
+  }
+  return { allowed: true };
+}
+
+export async function validateConfiguredPasscode(env) {
+  const passcode = await getRequiredPasscode(env);
+  if (!passcode) {
+    return {
+      ok: false,
+      reason: 'missing',
+      error: 'APP_PASSCODE is not configured. Set a strong 16+ character APP_PASSCODE in Cloudflare Worker Secrets.',
+    };
+  }
+
+  const strength = evaluatePasscodeStrength(passcode);
+  if (!strength.isStrong) {
+    return {
+      ok: false,
+      reason: 'weak',
+      error: 'APP_PASSCODE does not meet security requirements (must be a strong 16+ character passcode). Change APP_PASSCODE in Cloudflare Worker Secrets.',
+    };
+  }
+
+  return { ok: true, passcode, strength };
+}
+
 export async function getSessionSecret(env) {
   const secret =
     (await getConfig(env, 'SESSION_SECRET')) ||
@@ -216,50 +266,98 @@ export function parseCookies(cookieHeader) {
 
 /**
  * Validates request authorization:
- * 1. If no passcode is configured, returns true.
- * 2. Accepts valid `softphone_session` HttpOnly cookie.
- * 3. Accepts `Authorization: Bearer <passcode>` header.
+ * 1. Requires a configured APP_PASSCODE that passes evaluatePasscodeStrength (16+ chars).
+ * 2. Accepts valid `softphone_session` HttpOnly cookie (does not consume passcode rate limit).
+ * 3. Accepts `Authorization: Bearer <passcode>` header (rate-limited per IP via AUTH_RATE_LIMITER).
  * Notice: Query parameter passcode (?passcode=) is strictly disallowed!
  */
-export async function isAuthorized(request, env) {
-  const requiredPasscode = await getRequiredPasscode(env);
-  if (!requiredPasscode) {
-    if (
-      typeof process !== 'undefined' &&
-      (!process.env.NODE_ENV || process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development')
-    ) {
-      return true;
-    }
-    return false;
+export async function authorizeRequest(request, env) {
+  const passcodeCheck = await validateConfiguredPasscode(env);
+  if (!passcodeCheck.ok) {
+    return {
+      authorized: false,
+      status: 403,
+      reason: passcodeCheck.reason,
+      error: passcodeCheck.error,
+      passcodeMissing: passcodeCheck.reason === 'missing',
+      weakPasscode: passcodeCheck.reason === 'weak',
+    };
   }
 
   // 1. Check HttpOnly cookie
-  const cookieHeader = (typeof request.headers?.get === 'function'
-    ? request.headers.get('Cookie') || request.headers.get('cookie')
-    : request.headers?.cookie) || '';
-
+  const cookieHeader = getHeader(request, 'Cookie');
   const cookies = parseCookies(cookieHeader);
   const sessionToken = cookies['softphone_session'];
   if (sessionToken) {
     const isValid = await verifySessionCookie(sessionToken, env);
     if (isValid) {
-      return true;
+      return { authorized: true, method: 'session', status: 200 };
     }
   }
 
-  // 2. Check Authorization header
-  const authHeader = (typeof request.headers?.get === 'function'
-    ? request.headers.get('Authorization') || request.headers.get('authorization')
-    : request.headers?.authorization) || '';
-
+  // 2. Check Authorization header (rate-limited per IP)
+  const authHeader = getHeader(request, 'Authorization');
   if (authHeader.startsWith('Bearer ')) {
+    const rl = await checkPasscodeRateLimit(request, env);
+    if (!rl.allowed) {
+      return {
+        authorized: false,
+        status: 429,
+        reason: 'rate_limited',
+        rateLimited: true,
+        error: 'Too many failed passcode attempts. Please wait a minute and try again.',
+      };
+    }
+
     const bearer = authHeader.slice(7).trim();
-    if (bearer && timingSafeEqual(bearer, requiredPasscode)) {
-      return true;
+    if (bearer && timingSafeEqual(bearer, passcodeCheck.passcode)) {
+      return { authorized: true, method: 'bearer', status: 200 };
     }
   }
 
-  return false;
+  return {
+    authorized: false,
+    status: 401,
+    reason: 'unauthorized',
+    requiresPasscode: true,
+    error: 'Unauthorized: Invalid or missing authentication session',
+  };
+}
+
+export async function isAuthorized(request, env) {
+  const result = await authorizeRequest(request, env);
+  return result.authorized;
+}
+
+export function buildAuthErrorResponse(authResult, request, env, { plainText = false, requiresLogin = false } = {}) {
+  const status = authResult?.status || 401;
+  const customHeaders = {
+    'Content-Type': plainText ? 'text/plain' : 'application/json',
+  };
+  if (status === 429) {
+    customHeaders['Retry-After'] = '60';
+  }
+  const headers = getCorsHeaders(request, env, customHeaders);
+
+  if (plainText) {
+    return new Response(authResult?.error || 'Unauthorized', { status, headers });
+  }
+
+  const body = {
+    error:
+      status === 401 && requiresLogin
+        ? 'Unauthorized: Session login required to update settings.'
+        : authResult?.error || 'Unauthorized',
+  };
+  if (status === 401) {
+    if (requiresLogin) body.requiresLogin = true;
+    body.requiresPasscode = true;
+  }
+  if (status === 429) body.rateLimited = true;
+  if (authResult?.weakPasscode) body.weakPasscode = true;
+  if (authResult?.passcodeMissing) body.passcodeMissing = true;
+
+  return new Response(JSON.stringify(body), { status, headers });
 }
 
 /**

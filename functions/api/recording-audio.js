@@ -2,7 +2,8 @@
 // Proxies Twilio recording MP3 audio streams securely to the browser with Range / seeking support
 
 import {
-  isAuthorized,
+  authorizeRequest,
+  buildAuthErrorResponse,
   getCorsHeaders,
   handleOptionsCors,
 } from './_auth.js';
@@ -14,15 +15,9 @@ export async function onRequestGet(context) {
   const url = new URL(request.url);
 
   // 1. Session & Passcode security check
-  const authorized = await isAuthorized(request, env);
-  if (!authorized) {
-    const headers = getCorsHeaders(request, env, {
-      'Content-Type': 'text/plain',
-    });
-    return new Response('Unauthorized: Invalid or missing authentication session', {
-      status: 401,
-      headers,
-    });
+  const auth = await authorizeRequest(request, env);
+  if (!auth.authorized) {
+    return buildAuthErrorResponse(auth, request, env, { plainText: true });
   }
 
   // 2. Validate sid strictly: Twilio recording SIDs start with RE followed by 32 hex chars

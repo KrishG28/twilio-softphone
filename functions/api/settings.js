@@ -2,8 +2,8 @@
 // Saves notification phone, missed-call SMS text, and voicemail greeting (text or audio) to KV
 
 import {
-  isAuthorized,
-  getRequiredPasscode,
+  authorizeRequest,
+  buildAuthErrorResponse,
   getCorsHeaders,
   handleOptionsCors,
 } from './_auth.js';
@@ -22,22 +22,12 @@ export async function onRequestPost(context) {
   const env = context.env;
   const request = context.request;
 
-  // 1. Security Check: Require authenticated session if passcode is configured
-  const existingPasscode = await getRequiredPasscode(env);
-  if (existingPasscode) {
-    const isSessionAuth = await isAuthorized(request, env);
-    if (!isSessionAuth) {
-      return new Response(
-        JSON.stringify({
-          error: 'Unauthorized: Session login required to update settings.',
-          requiresLogin: true,
-        }),
-        {
-          status: 401,
-          headers: getCorsHeaders(request, env, { 'Content-Type': 'application/json' }),
-        }
-      );
-    }
+  // 1. Security Check: Require valid strong APP_PASSCODE and authenticated session
+  const auth = await authorizeRequest(request, env);
+  if (!auth.authorized) {
+    return buildAuthErrorResponse(auth, request, env, {
+      requiresLogin: auth.status === 401,
+    });
   }
 
   let body = {};
